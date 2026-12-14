@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import MatchCard from "@/components/MatchCard";
+import SeasonSelect from "@/components/SeasonSelect";
 import { AttendanceType, MatchPhase } from "@prisma/client";
 
 interface MatchType {
   id: string;
   date: Date;
+  season: number;
   fixtureRound: number;
   phase: string;
   homeTeam: string;
@@ -26,16 +28,25 @@ interface PartidosClientProps {
 }
 
 export default function PartidosClient({ matches, userId }: PartidosClientProps) {
-  // Determinar la fase actual del club dinámicamente (próximo partido pendiente o último disputado)
+  // Temporadas disponibles ordenadas de la más reciente a la más antigua
+  const seasons = Array.from(new Set(matches.map((m) => m.season))).sort((a, b) => b - a);
   const nextPendingMatch = matches.find((m) => m.goalsVM === null && m.goalsOpponent === null);
-  const defaultPhase = nextPendingMatch
-    ? (nextPendingMatch.phase as MatchPhase)
-    : matches.length > 0
-      ? (matches[matches.length - 1].phase as MatchPhase)
-      : MatchPhase.FASE_1;
+  const defaultSeason = nextPendingMatch ? nextPendingMatch.season : (seasons[0] ?? 2026);
+
+  const [activeSeason, setActiveSeason] = useState<number>(defaultSeason);
+
+  const seasonMatches = matches.filter((m) => m.season === activeSeason);
+
+  // Determinar la fase actual de la temporada seleccionada
+  const getDefaultPhaseForSeason = (list: MatchType[]): MatchPhase => {
+    const pending = list.find((m) => m.goalsVM === null && m.goalsOpponent === null);
+    if (pending) return pending.phase as MatchPhase;
+    if (list.length > 0) return list[list.length - 1].phase as MatchPhase;
+    return MatchPhase.FASE_1;
+  };
 
   // Pestaña de Fase activa
-  const [activePhase, setActivePhase] = useState<MatchPhase>(defaultPhase);
+  const [activePhase, setActivePhase] = useState<MatchPhase>(() => getDefaultPhaseForSeason(seasonMatches));
   
   // Sub-filtro de Vuelta (solo aplicable para Fase 1)
   const [activeVuelta, setActiveVuelta] = useState<1 | 2>(1);
@@ -49,13 +60,13 @@ export default function PartidosClient({ matches, userId }: PartidosClientProps)
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 6;
 
-  // 1. Filtrar los partidos por Fase, Búsqueda, Localía y Resultado
-  const baseFiltered = matches.filter((match) => {
+  // 1. Filtrar los partidos por Temporada, Fase, Búsqueda, Localía y Resultado
+  const baseFiltered = seasonMatches.filter((match) => {
     // Filtro estricto por la pestaña de Fase seleccionada
     if (match.phase !== activePhase) return false;
 
     // Si es Fase 1, aplicamos la división por Vuelta
-    if (activePhase === MatchPhase.FASE_1) {
+    if (activePhase === MatchPhase.FASE_1 && activeSeason === 2026) {
       if (activeVuelta === 1 && match.fixtureRound > 9) return false;
       if (activeVuelta === 2 && match.fixtureRound < 10) return false;
     }
@@ -95,7 +106,7 @@ export default function PartidosClient({ matches, userId }: PartidosClientProps)
   // 2. Inyectar Fecha Libre de forma ordenada (solo si es Fase 1)
   let itemsToRender: any[] = [...baseFiltered];
 
-  if (activePhase === MatchPhase.FASE_1) {
+  if (activePhase === MatchPhase.FASE_1 && activeSeason === 2026) {
     if (activeVuelta === 1) {
       const freeDay = {
         id: "free-3",
@@ -120,7 +131,7 @@ export default function PartidosClient({ matches, userId }: PartidosClientProps)
     itemsToRender.sort((a, b) => a.fixtureRound - b.fixtureRound);
   }
 
-  if (activePhase === MatchPhase.NONAGONAL) {
+  if (activePhase === MatchPhase.NONAGONAL && activeSeason === 2026) {
     const freeDay = {
       id: "free-nonagonal-7",
       isFreeDay: true,
@@ -151,6 +162,16 @@ export default function PartidosClient({ matches, userId }: PartidosClientProps)
     }
   };
 
+  const handleSeasonChange = (season: number) => {
+    setActiveSeason(season);
+    const nextSeasonMatches = matches.filter((m) => m.season === season);
+    setActivePhase(getDefaultPhaseForSeason(nextSeasonMatches));
+    setSearchTerm("");
+    setFilterResult("TODOS");
+    setFilterVenue("TODOS");
+    setCurrentPage(1);
+  };
+
   const handlePhaseChange = (phase: MatchPhase) => {
     setActivePhase(phase);
     setSearchTerm("");
@@ -161,7 +182,7 @@ export default function PartidosClient({ matches, userId }: PartidosClientProps)
 
   const phaseTabs = [
     { value: MatchPhase.FASE_1, label: "Fase 1 (Zona A)" },
-    { value: MatchPhase.NONAGONAL, label: "Nonagonal 2026" },
+    { value: MatchPhase.NONAGONAL, label: `Nonagonal ${activeSeason}` },
     { value: MatchPhase.ETAPA_ELIMINATORIA, label: "Reválida (Playoffs)" },
   ];
 
@@ -172,12 +193,21 @@ export default function PartidosClient({ matches, userId }: PartidosClientProps)
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[#414942]/20 pb-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white font-sans uppercase">
-            {"Fixture Federal A 2026"}
+            {`Fixture Federal A ${activeSeason}`}
           </h1>
           <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider mt-0.5">
             {"Bitácora interactiva de asistencia y seguimiento de Villa Mitre"}
           </p>
         </div>
+
+        {/* Selector de Temporada */}
+        {seasons.length > 0 && (
+          <SeasonSelect
+            seasons={seasons}
+            selectedSeason={activeSeason}
+            onChangeSeason={handleSeasonChange}
+          />
+        )}
       </div>
 
       {/* Pestañas de Fases del Torneo */}

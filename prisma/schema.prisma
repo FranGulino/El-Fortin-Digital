@@ -26,6 +26,7 @@ enum AttendanceType {
 model Match {
   id            String         @id @default(uuid())
   date          DateTime
+  season        Int            @default(2026) // Temporada del torneo (ej. 2026, 2027)
   fixtureRound  Int            // Número de fecha
   phase         MatchPhase     @default(FASE_1)
   homeTeam      String

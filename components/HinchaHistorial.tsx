@@ -6,6 +6,7 @@ import { getMatchRoundLabel } from "@/lib/matchUtils";
 interface MatchType {
   id: string;
   date: Date;
+  season?: number;
   fixtureRound: number;
   phase: string;
   homeTeam: string;
@@ -74,7 +75,7 @@ export default function HinchaHistorial({ matches, userId }: HinchaHistorialProp
                 : "bg-zinc-900 border-zinc-850 text-zinc-500 hover:text-zinc-300"
             }`}
           >
-            {"🏟️ En El Fortín"}
+            {"🏟️ En El Fortín"} {`(${localMatches.length})`}
           </button>
           <button
             onClick={() => setActiveTab("DISTANCIA")}
@@ -84,7 +85,7 @@ export default function HinchaHistorial({ matches, userId }: HinchaHistorialProp
                 : "bg-zinc-900 border-zinc-850 text-zinc-500 hover:text-zinc-300"
             }`}
           >
-            {"📺 Visitante / TV"}
+            {"📺 Visitante / TV"} {`(${distanciaMatches.length})`}
           </button>
         </div>
       </div>
@@ -118,6 +119,12 @@ export default function HinchaHistorial({ matches, userId }: HinchaHistorialProp
                   </p>
                   <div className="flex items-center gap-2 text-[9px] text-zinc-500 font-bold uppercase tracking-wider">
                     <span>{getMatchRoundLabel(match.phase, match.fixtureRound, { short: true })}</span>
+                    {match.season && (
+                      <>
+                        <span>{"•"}</span>
+                        <span>{match.season}</span>
+                      </>
+                    )}
                     <span>{"•"}</span>
                     <span>{formatDate(match.date)}</span>
                     <span>{"•"}</span>

@@ -2,8 +2,9 @@ import { auth, currentUser, clerkClient } from "@clerk/nextjs/server";
 import prisma from "@/lib/prisma";
 import Header from "@/components/Header";
 import Image from "next/image";
+import Link from "next/link";
 import HinchaHistorial from "@/components/HinchaHistorial";
-import { getMatchRoundLabel } from "@/lib/matchUtils";
+import SeasonSelect from "@/components/SeasonSelect";
 
 export const revalidate = 0; // Respuesta instantánea al registrar asistencia
 
@@ -11,12 +12,17 @@ export const metadata = {
   title: "Mi Perfil",
 };
 
-export default async function HinchaPage() {
+interface HinchaPageProps {
+  searchParams: Promise<{ season?: string }>;
+}
+
+export default async function HinchaPage({ searchParams }: HinchaPageProps) {
   const { userId } = await auth();
   const user = await currentUser();
+  const resolvedSearchParams = await searchParams;
 
-  // 1. Obtenemos los partidos
-  const matches = await prisma.match.findMany({
+  // 1. Obtenemos todos los partidos para calcular temporadas disponibles e historial completo
+  const allMatches = await prisma.match.findMany({
     orderBy: [
       { date: "asc" },
       { fixtureRound: "asc" }
@@ -24,6 +30,46 @@ export default async function HinchaPage() {
     include: {
       attendances: true,
     },
+  });
+
+  const availableSeasons = Array.from(new Set(allMatches.map((m) => m.season))).sort((a, b) => b - a);
+  const seasonParam = resolvedSearchParams.season;
+  const parsedSeason = seasonParam && seasonParam !== "all" ? Number(seasonParam) : null;
+  const defaultSeason = availableSeasons[0] ?? 2026;
+  const selectedSeason: number | "ALL" =
+    seasonParam === "all"
+      ? "ALL"
+      : parsedSeason && availableSeasons.includes(parsedSeason)
+        ? parsedSeason
+        : defaultSeason;
+
+  const matches = selectedSeason === "ALL"
+    ? allMatches
+    : allMatches.filter((m) => m.season === selectedSeason);
+
+  // Resumen comparativo por temporada (siempre sobre allMatches)
+  const seasonSummaries = availableSeasons.map((season) => {
+    const sPlayed = allMatches.filter(
+      (m) => m.season === season && m.goalsVM !== null && m.goalsOpponent !== null
+    );
+    const sLocalPlayed = sPlayed.filter((m) => m.homeTeam === "Villa Mitre");
+    const sLocalAttended = sLocalPlayed.filter((m) =>
+      m.attendances.some((att) => att.userId === userId && att.type === "PRESENCIAL")
+    );
+    const sPresencialTotal = sPlayed.filter((m) =>
+      m.attendances.some((att) => att.userId === userId && att.type === "PRESENCIAL")
+    ).length;
+    const attendancePct = sLocalPlayed.length > 0
+      ? Math.round((sLocalAttended.length / sLocalPlayed.length) * 100)
+      : 0;
+
+    return {
+      season,
+      localAttended: sLocalAttended.length,
+      localPlayed: sLocalPlayed.length,
+      attendancePct,
+      totalPresencial: sPresencialTotal,
+    };
   });
 
   const playedMatches = matches.filter((m) => m.goalsVM !== null && m.goalsOpponent !== null);
@@ -49,7 +95,6 @@ export default async function HinchaPage() {
     cleanSheets: 0,
     winPercentage: 0,
     attendancePercentage: 0,
-    rank: "Hincha a la Distancia",
   };
 
   userLocalAttendances.forEach((match) => {
@@ -87,16 +132,39 @@ export default async function HinchaPage() {
     stats.goalsScored += match.goalsVM!;
   });
 
-  // Rango de fidelidad total (Local + Visitante presencial)
-  const totalPresencialAttended = userPresencialAttendances.length;
-  
-  if (totalPresencialAttended >= 8) {
-    stats.rank = "Abonado de Corazón";
-  } else if (totalPresencialAttended >= 4) {
-    stats.rank = "Grito de Popular";
-  } else if (totalPresencialAttended >= 1) {
-    stats.rank = "Hincha de Tribuna";
-  }
+  // Racha invicta presenciada (partidos seguidos en cancha sin ver perder a Villa Mitre)
+  let currentUnbeatenStreak = 0;
+  let bestUnbeatenStreak = 0;
+  userPresencialAttendances.forEach((match) => {
+    if (match.goalsVM! >= match.goalsOpponent!) {
+      currentUnbeatenStreak += 1;
+      if (currentUnbeatenStreak > bestUnbeatenStreak) {
+        bestUnbeatenStreak = currentUnbeatenStreak;
+      }
+    } else {
+      currentUnbeatenStreak = 0;
+    }
+  });
+
+  // Historial por rival (partidos presenciales)
+  const opponentMap: Record<string, { opponent: string; total: number; wins: number; draws: number; losses: number }> = {};
+  userPresencialAttendances.forEach((match) => {
+    const opponent = match.homeTeam === "Villa Mitre" ? match.awayTeam : match.homeTeam;
+    if (!opponentMap[opponent]) {
+      opponentMap[opponent] = { opponent, total: 0, wins: 0, draws: 0, losses: 0 };
+    }
+    opponentMap[opponent].total += 1;
+    if (match.goalsVM! > match.goalsOpponent!) {
+      opponentMap[opponent].wins += 1;
+    } else if (match.goalsVM! === match.goalsOpponent!) {
+      opponentMap[opponent].draws += 1;
+    } else {
+      opponentMap[opponent].losses += 1;
+    }
+  });
+
+  const opponentHistory = Object.values(opponentMap)
+    .sort((a, b) => b.total - a.total || b.wins - a.wins || a.opponent.localeCompare(b.opponent));
 
   const awayAttendedCount = userPresencialAttendances.filter((m) => m.homeTeam !== "Villa Mitre").length;
 
@@ -118,25 +186,7 @@ export default async function HinchaPage() {
     ? Math.round((distanciaWins / userDistanciaAttendances.length) * 100)
     : 0;
 
-  // 5. Mejor y Peor resultado presenciado (Asistencias Presenciales: tanto local en El Fortín como de visitante)
-
-  // Mejor: victoria con mayor diferencia de goles
-  const bestResult = userPresencialAttendances
-    .filter((m) => m.goalsVM! > m.goalsOpponent!)
-    .sort((a, b) => (b.goalsVM! - b.goalsOpponent!) - (a.goalsVM! - a.goalsOpponent!))[0] ?? null;
-
-  // Peor: primero buscamos la derrota con mayor diferencia en contra
-  // Si no hay derrotas, mostramos cualquier empate
-  const worstByLoss = userPresencialAttendances
-    .filter((m) => m.goalsVM! < m.goalsOpponent!)
-    .sort((a, b) => (a.goalsVM! - a.goalsOpponent!) - (b.goalsVM! - b.goalsOpponent!))[0] ?? null;
-
-  const anyDraw = userPresencialAttendances
-    .find((m) => m.goalsVM! === m.goalsOpponent!) ?? null;
-
-  const worstResult = worstByLoss ?? anyDraw;
-
-  // 6. Ranking General de Hinchas (Fidelidad en El Fortín)
+  // 5. Ranking General de Hinchas (Fidelidad en El Fortín)
   // Contamos la cantidad de partidos presenciales jugados en El Fortín de cada usuario
   const allLocalPresencialAttendances = await prisma.attendance.findMany({
     where: {
@@ -145,6 +195,7 @@ export default async function HinchaPage() {
         homeTeam: "Villa Mitre",
         goalsVM: { not: null },
         goalsOpponent: { not: null },
+        ...(selectedSeason !== "ALL" ? { season: selectedSeason } : {}),
       },
     },
     select: {
@@ -158,7 +209,7 @@ export default async function HinchaPage() {
   });
 
   // Obtenemos los usuarios registrados de Clerk
-  let ranking: Array<{ id: string; name: string; imageUrl: string; count: number; rankName: string }> = [];
+  let ranking: Array<{ id: string; name: string; imageUrl: string; count: number }> = [];
   try {
     const clerk = await clerkClient();
     const clerkUsersResponse = await clerk.users.getUserList();
@@ -168,20 +219,12 @@ export default async function HinchaPage() {
       .map((u) => {
         const count = attendanceCounts[u.id] || 0;
         const name = `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.username || "Hincha Anónimo";
-        
-        let rankName = "Hincha de Tribuna";
-        if (count >= 8) {
-          rankName = "Abonado de Corazón";
-        } else if (count >= 4) {
-          rankName = "Grito de Popular";
-        }
 
         return {
           id: u.id,
           name,
           imageUrl: u.imageUrl,
           count,
-          rankName,
         };
       })
       .sort((a, b) => {
@@ -216,14 +259,24 @@ export default async function HinchaPage() {
 
       <main className="relative z-10 flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 pt-28 pb-16 space-y-8 font-sans">
         
-        {/* Cabecera de Página */}
-        <div className="border-b border-[#414942]/20 pb-4">
-          <h1 className="text-2xl font-bold tracking-tight text-white font-sans uppercase">
-            {"Perfil del Hincha"}
-          </h1>
-          <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider mt-0.5">
-            {"Estadísticas de efectividad y asistencia en El Fortín"}
-          </p>
+        {/* Cabecera de Página + Selector Histórico / Por Temporada */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[#414942]/20 pb-5">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white font-sans uppercase">
+              {"Perfil del Hincha"}
+            </h1>
+            <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider mt-0.5">
+              {selectedSeason === "ALL"
+                ? `Histórico acumulado desde ${availableSeasons[availableSeasons.length - 1] ?? 2026} — El Fortín`
+                : `Temporada ${selectedSeason} — Estadísticas de efectividad y asistencia`}
+            </p>
+          </div>
+
+          <SeasonSelect
+            seasons={availableSeasons}
+            selectedSeason={selectedSeason}
+            includeAll
+          />
         </div>
 
         {/* Layout en Grid de 2 columnas simétricas con alturas alineadas de 195px */}
@@ -256,12 +309,12 @@ export default async function HinchaPage() {
                     </div>
                   )}
                 </div>
-                <div className="flex flex-col items-start gap-1.5">
+                <div className="flex flex-col items-start gap-1">
                   <h2 className="text-base font-bold text-white tracking-tight leading-none font-sans">
                     {fullName}
                   </h2>
-                  <span className="inline-flex items-center rounded-full bg-green-950/60 px-2.5 py-0.5 text-[9px] font-bold text-green-400 border border-green-800/30 uppercase tracking-wider">
-                    {stats.rank}
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                    {selectedSeason === "ALL" ? "Histórico Total" : `Temporada ${selectedSeason}`}
                   </span>
                 </div>
               </div>
@@ -283,7 +336,7 @@ export default async function HinchaPage() {
               </div>
               <div>
                 <span className="text-[8px] text-zinc-500 font-bold tracking-widest block uppercase font-sans">{"Viajes Visitante"}</span>
-                <span className="text-sm font-extrabold text-amber-500">{awayAttendedCount}</span>
+                <span className="text-sm font-extrabold text-white">{awayAttendedCount}</span>
               </div>
               <div>
                 <span className="text-[8px] text-zinc-500 font-bold tracking-widest block uppercase font-sans">{"Goles Gritados"}</span>
@@ -336,7 +389,7 @@ export default async function HinchaPage() {
 
               <div className="text-right space-y-1">
                 <span className="text-[9px] text-zinc-500 font-bold uppercase block tracking-wider">{"Fidelidad"}</span>
-                <span className="text-4xl font-extrabold text-[#2d6a4f] tracking-tighter">{stats.attendancePercentage}%</span>
+                <span className="text-4xl font-extrabold text-[#4ade80] tracking-tighter">{stats.attendancePercentage}%</span>
               </div>
             </div>
 
@@ -372,7 +425,7 @@ export default async function HinchaPage() {
 
               <div className="text-right space-y-1">
                 <span className="text-[9px] text-zinc-500 font-bold uppercase block tracking-wider">{"Efectividad"}</span>
-                <span className="text-4xl font-extrabold text-[#2d6a4f] tracking-tighter">{stats.winPercentage}%</span>
+                <span className="text-4xl font-extrabold text-[#4ade80] tracking-tighter">{stats.winPercentage}%</span>
               </div>
             </div>
 
@@ -388,89 +441,150 @@ export default async function HinchaPage() {
 
         </div>
 
-        {/* Fila 3: Mejor y Peor Resultado Presenciado en El Fortín */}
+        {/* Fila 3: Racha Invicta e Historial por Rival */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
-          {/* Mejor Resultado */}
-          <div className="p-6 rounded-[8px] bg-gradient-to-br from-[#0d3d28]/40 via-[#1d211e] to-[#111412] border border-[#2d6a4f]/40 space-y-3">
-            <div className="flex items-center gap-2 border-b border-[#2d6a4f]/20 pb-2">
-              <span className="text-base">{"🏆"}</span>
-              <h3 className="text-xs font-bold text-green-400 uppercase tracking-widest">{"Mejor Resultado Presenciado"}</h3>
+          {/* Racha Invicta Presenciada */}
+          <div className="p-6 rounded-[8px] bg-[#1d211e] border border-zinc-800 flex flex-col justify-between space-y-4">
+            <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
+              <span className="text-base">{"🔥"}</span>
+              <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+                {"Racha Invicta en Cancha"}
+              </h3>
             </div>
-            {bestResult ? (
-              <div className="space-y-2 pt-1">
-                <p className="text-2xl font-black text-white tracking-tight">
-                  {bestResult.homeTeam === "Villa Mitre"
-                    ? `${bestResult.goalsVM} - ${bestResult.goalsOpponent}`
-                    : `${bestResult.goalsOpponent} - ${bestResult.goalsVM}`}
-                  <span className="text-sm font-semibold text-zinc-400 ml-2">
-                    {`vs. ${bestResult.homeTeam === "Villa Mitre" ? bestResult.awayTeam : bestResult.homeTeam}`}
+
+            {userPresencialAttendances.length > 0 ? (
+              <div className="grid grid-cols-2 gap-4 my-auto">
+                <div className="p-4 rounded-[8px] bg-zinc-950/50 border border-zinc-800/80 space-y-1">
+                  <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-wider block">
+                    {"Mejor Racha"}
                   </span>
-                </p>
-                <div className="flex items-center gap-2 text-[9px] text-zinc-500 font-bold uppercase tracking-wider">
-                  <span>{getMatchRoundLabel(bestResult.phase, bestResult.fixtureRound)}</span>
-                  <span>{"•"}</span>
-                  <span className={bestResult.homeTeam === "Villa Mitre" ? "text-green-500" : "text-amber-500"}>
-                    {bestResult.homeTeam === "Villa Mitre" ? "🏟️ Local" : "✈️ Visitante"}
-                  </span>
-                  <span>{"•"}</span>
-                  <span className="text-green-500">
-                    {`+${bestResult.goalsVM! - bestResult.goalsOpponent!} goles de diferencia`}
-                  </span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-black text-[#4ade80] tabular-nums">
+                      {bestUnbeatenStreak}
+                    </span>
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase">
+                      {bestUnbeatenStreak === 1 ? "partido" : "partidos"}
+                    </span>
+                  </div>
                 </div>
-                {bestResult.scorers.length > 0 && (
-                  <p className="text-[10px] text-zinc-500 italic">{"⚽ "}{bestResult.scorers.join(", ")}</p>
-                )}
+
+                <div className="p-4 rounded-[8px] bg-zinc-950/50 border border-zinc-800/80 space-y-1">
+                  <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-wider block">
+                    {"Racha Actual"}
+                  </span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-black text-white tabular-nums">
+                      {currentUnbeatenStreak}
+                    </span>
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase">
+                      {currentUnbeatenStreak === 1 ? "partido" : "partidos"}
+                    </span>
+                  </div>
+                </div>
               </div>
             ) : (
-              <p className="text-xs text-zinc-500 italic pt-2">{"Aún no presenciaste victorias en cancha."}</p>
+              <p className="text-xs text-zinc-500 italic pt-2">
+                {"Aún no registrás partidos presenciales en este período."}
+              </p>
             )}
           </div>
 
-          {/* Peor Resultado */}
-          <div className="p-6 rounded-[8px] bg-gradient-to-br from-black via-[#141414] to-[#111412] border border-zinc-800 space-y-3">
-            <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
-              <span className="text-base">{worstResult && worstResult.goalsVM! < worstResult.goalsOpponent! ? "😞" : "🤝"}</span>
-              <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
-                {worstResult && worstResult.goalsVM! < worstResult.goalsOpponent!
-                  ? "Peor Derrota Presenciada"
-                  : "Empate Presenciado"}
-              </h3>
+          {/* Historial por Rival */}
+          <div className="p-6 rounded-[8px] bg-[#1d211e] border border-zinc-800 space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">{"⚔️"}</span>
+                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+                  {"Historial por Rival"}
+                </h3>
+              </div>
+              <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-wider">
+                {"En cancha"}
+              </span>
             </div>
-            {worstResult ? (
-              <div className="space-y-2 pt-1">
-                <p className="text-2xl font-black tracking-tight" style={{ color: worstResult.goalsVM! < worstResult.goalsOpponent! ? '#6b7280' : '#ffffff' }}>
-                  {worstResult.homeTeam === "Villa Mitre"
-                    ? `${worstResult.goalsVM} - ${worstResult.goalsOpponent}`
-                    : `${worstResult.goalsOpponent} - ${worstResult.goalsVM}`}
-                  <span className="text-sm font-semibold text-zinc-400 ml-2">
-                    {`vs. ${worstResult.homeTeam === "Villa Mitre" ? worstResult.awayTeam : worstResult.homeTeam}`}
-                  </span>
-                </p>
-                <div className="flex items-center gap-2 text-[9px] text-zinc-500 font-bold uppercase tracking-wider">
-                  <span>{getMatchRoundLabel(worstResult.phase, worstResult.fixtureRound)}</span>
-                  <span>{"•"}</span>
-                  <span className={worstResult.homeTeam === "Villa Mitre" ? "text-zinc-500" : "text-amber-500"}>
-                    {worstResult.homeTeam === "Villa Mitre" ? "🏟️ Local" : "✈️ Visitante"}
-                  </span>
-                  {worstResult.goalsVM! < worstResult.goalsOpponent! && (
-                    <>
-                      <span>{"•"}</span>
-                      <span className="text-zinc-650">
-                        {`-${worstResult.goalsOpponent! - worstResult.goalsVM!} goles de diferencia`}
+
+            {opponentHistory.length > 0 ? (
+              <div className="divide-y divide-zinc-800/60 max-h-[240px] overflow-y-auto pr-2">
+                {opponentHistory.map((item) => (
+                  <div key={item.opponent} className="py-2 flex items-center justify-between text-xs">
+                    <div className="min-w-0 pr-2">
+                      <span className="font-bold text-white truncate block">
+                        {item.opponent}
                       </span>
-                    </>
-                  )}
-                </div>
+                      <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider">
+                        {`${item.total} ${item.total === 1 ? "partido" : "partidos"}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[11px] font-bold flex-shrink-0">
+                      <span className="text-green-400">{`${item.wins}V`}</span>
+                      <span className="text-zinc-400">{`${item.draws}E`}</span>
+                      <span className="text-zinc-500">{`${item.losses}D`}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : (
-              <p className="text-xs text-zinc-500 italic pt-2">{"Aún no registrás derrotas ni empates en cancha."}</p>
+              <p className="text-xs text-zinc-500 italic pt-2">
+                {"Aún no registrás partidos presenciales contra rivales."}
+              </p>
             )}
           </div>
 
         </div>
 
-        {/* 4. Tabla de Posiciones / Ranking de Hinchas */}
+        {/* 4. Resumen por Temporada (visible cuando haya más de 1 temporada) */}
+        {seasonSummaries.length > 1 && (
+          <div className="p-6 rounded-[8px] bg-[#1d211e] border border-zinc-800 space-y-4 w-full">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">{"📅"}</span>
+                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+                  {"Asistencia por Temporada"}
+                </h3>
+              </div>
+              <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
+                {"Evolución anual"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {seasonSummaries.map((item) => {
+                const isActive = selectedSeason === item.season;
+                return (
+                  <Link
+                    key={item.season}
+                    href={`/hincha?season=${item.season}`}
+                    className={`p-4 rounded-[8px] border transition-all flex items-center justify-between ${
+                      isActive
+                        ? "bg-[#2d6a4f]/15 border-[#2d6a4f]/60"
+                        : "bg-zinc-950/40 border-zinc-800/80 hover:border-[#2d6a4f]/40"
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <span className="text-sm font-black text-white block">
+                        {`Temporada ${item.season}`}
+                      </span>
+                      <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                        {`${item.localAttended}/${item.localPlayed} de local • ${item.totalPresencial} totales`}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-2xl font-black text-[#4ade80] tabular-nums">
+                        {`${item.attendancePct}%`}
+                      </span>
+                      <span className="text-[8px] font-bold text-zinc-500 uppercase tracking-widest block">
+                        {"Fidelidad"}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 5. Tabla de Posiciones / Ranking de Hinchas */}
         {ranking.length > 0 && (
           <div className="p-6 rounded-[8px] bg-[#1d211e] border border-zinc-850 space-y-4 w-full">
             <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
@@ -509,9 +623,6 @@ export default async function HinchaPage() {
                             </span>
                           )}
                         </span>
-                        <span className="text-[9px] text-[#2d6a4f] font-bold uppercase tracking-wider block mt-0.5">
-                          {row.rankName}
-                        </span>
                       </div>
                     </div>
                     
@@ -533,7 +644,7 @@ export default async function HinchaPage() {
 
       <footer className="border-t border-zinc-900 bg-zinc-950 py-8 text-center">
         <p className="text-[10px] text-zinc-600 font-bold tracking-wider uppercase">
-          {"El Fortín Digital — Bitácora Personal de Villa Mitre © 2026"}
+          {`El Fortín Digital — Bitácora Personal de Villa Mitre © ${new Date().getFullYear()}`}
         </p>
       </footer>
     </div>
