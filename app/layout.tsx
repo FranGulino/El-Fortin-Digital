@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   },
   description: "Bitácora personal para registrar la asistencia a los partidos de Villa Mitre y analizar las estadísticas de efectividad del hincha.",
   icons: {
-    icon: "/icon.svg",
+    icon: "/escudo-villa-mitre.png",
   },
 };
 

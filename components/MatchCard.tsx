@@ -114,7 +114,7 @@ export default function MatchCard({ match, currentUserId }: MatchCardProps) {
       return (
         <div className="relative h-12 w-12 flex-shrink-0 flex items-center justify-center">
           <Image
-            src="/club-escudo-villa-mitre-logo-png_seeklogo-461955.webp"
+            src="/escudo-villa-mitre.png"
             alt="Villa Mitre"
             fill
             className="object-contain"

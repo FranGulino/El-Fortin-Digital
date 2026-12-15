@@ -287,7 +287,7 @@ export default async function HinchaPage({ searchParams }: HinchaPageProps) {
             {/* Escudo marca de agua original */}
             <div className="absolute right-4 bottom-4 h-28 w-28 opacity-[0.03] pointer-events-none">
               <Image
-                src="/club-escudo-villa-mitre-logo-png_seeklogo-461955.webp"
+                src="/escudo-villa-mitre.png"
                 alt="Villa Mitre Watermark"
                 width={112}
                 height={112}

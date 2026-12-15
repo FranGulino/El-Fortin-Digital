@@ -24,7 +24,7 @@ export default function Error({
         {/* Escudo del club */}
         <div className="relative h-16 w-16 flex items-center justify-center">
           <Image
-            src="/club-escudo-villa-mitre-logo-png_seeklogo-461955.webp"
+            src="/escudo-villa-mitre.png"
             alt="Escudo Villa Mitre"
             width={64}
             height={64}

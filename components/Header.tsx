@@ -24,7 +24,7 @@ export default function Header() {
         <Link href="/" className="flex items-center gap-3 group">
           <div className="relative h-10 w-10 flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
             <Image
-              src="/club-escudo-villa-mitre-logo-png_seeklogo-461955.webp"
+              src="/escudo-villa-mitre.png"
               alt="Escudo Villa Mitre"
               width={40}
               height={40}
