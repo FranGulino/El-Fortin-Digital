@@ -3,9 +3,9 @@
 | Inicio & Vista General | Ecosistema del Hincha |
 | :---: | :---: |
 | **Portal Tricolor** <br> *Acceso centralizado al historial en cancha, próximos encuentros y estado de asistencia del socio.* | **Características de la Plataforma** <br><br> 🟢 **Autenticación Segura:** Sesiones con Clerk Auth integradas al flujo relacional.<br><br>⚫ **Base de Datos Serverless:** Persistencia robusta y ágil en Neon PostgreSQL.<br><br>🏆 **Ranking de Fidelidad:** Tabla de posiciones interactiva en tiempo real entre todos los hinchas registrados.<br><br>🏟️ **Viajes de Visitante:** Registro de viajes y partidos presenciales afuera del Fortín, sumando para tu rango de socio.<br><br>🟢 **Diseño UI Premium:** Modo oscuro inmersivo con Tailwind CSS diseñado a medida para el Villero. |
-| <img width="800" height="3820" alt="Vista Principal - Parte 1" src="https://github.com/user-attachments/assets/17704f29-ca64-4c0e-a8bf-34d031ac16b6" /> | <img width="800" height="3820" alt="Vista Principal - Parte 2" src="https://github.com/user-attachments/assets/7e5c8ec6-9bb4-4dec-a6e4-708dcf280313" /> |
+| <img width="1752" height="3700" alt="Vista Principal - Parte 1" src="https://github.com/user-attachments/assets/b834074e-d81e-4e3e-b7b6-9fa59f685167" /> | <img width="1752" height="3700" alt="Vista Principal - Parte 2" src="https://github.com/user-attachments/assets/522e92cd-6b74-41d4-a93c-c5dfc3d5b900" /> |
 | **Fixture Federal A** <br> *Filtros avanzados por sede/resultado, buscador semántico y registro condicional según la localía de cada partido.* | **Perfil del Hincha & Carnet** <br> *Carnet digital único generado por hash, métricas de racha en cancha y ranking de fidelidad.* |
-| <img width="800" height="4226" alt="Fixture Federal A - Partidos" src="https://github.com/user-attachments/assets/fbdb1bbc-6cfa-4e2e-9f1d-5a22f3fe9836" /> | <img width="800" height="5592" alt="Perfil del Hincha y Carnet Digital" src="https://github.com/user-attachments/assets/3290a37c-d339-4668-841e-8f0f6d5d8b7c" /> |
+| <img width="1752" height="2482" alt="Fixture Federal A - Partidos" src="https://github.com/user-attachments/assets/eb5817fc-46f6-471b-91c4-2771bde334a8" /> | <img width="1752" height="4942" alt="Perfil del Hincha y Carnet Digital" src="https://github.com/user-attachments/assets/0c7b7db8-3814-4055-8af5-4158e4a382e4" /> |
 
 ---
 
@@ -29,23 +29,4 @@ En lugar de implementar un chatbot con respuestas preprogramadas o dejar que la 
 - Esta información se inyecta dinámicamente en el *System Prompt* de Gemini junto a un filtro sanitario institucional de Villa Mitre que impide que el bot invente datos o hable de temas ajenos al club, garantizando respuestas precisas, seguras y contextualizadas.
 
 ### 2. Adaptación Dinámica de UI en Base a Reglas de Negocio (Localía)
-Uno de los puntos clave de UX fue asegurar que los botones de acción para el hincha no permitieran registrar estados inconsistentes (como marcar *"Fui a la cancha"* en un partido que se jugaba a cientos de kilómetros de distancia de local).
-- Se programó una capa lógica que evalúa dinámicamente la propiedad `sede` (Local/Visitante) de cada partido obtenido desde Neon DB.
-- En base a este estado, el componente de React muta de forma condicional para renderizar el botón `🏟️ Fui a la cancha` o `✈️ De visitante`, garantizando la consistencia semántica en la bitácora del usuario.
-
-### 3. Sincronización Segura de Usuarios Extensibles con Clerk Metadata
-Para evitar la duplicación de datos sensibles y mantener la aplicación liviana, no se almacenan contraseñas ni datos personales en la base de datos de PostgreSQL.
-- Toda la autenticación e información del perfil corre sobre la infraestructura segura de Clerk.
-- Para generar la tarjeta de socio digital única (carnet), se consume de forma segura el ID de usuario de Clerk y se procesa del lado del servidor para generar un hash alfanumérico único para el usuario, simulando un número de credencial de socio inmutable.
-
-### 4. Navegación Móvil de Alto Rendimiento (Mobile-First Floating Navigation)
-Para maximizar el espacio de lectura en dispositivos móviles y replicar la experiencia de usuario de una aplicación móvil nativa (PWA):
-- Se implementó un componente de navegación flotante tipo píldora (`bottom-tab`) fijado en la parte inferior de la pantalla (`fixed bottom-6`).
-- Se utilizó un diseño híbrido con propiedades de CSS avanzadas como `backdrop-blur-md` y opacidades dinámicas sobre una paleta verde-oscura, logrando un efecto translúcido que permite leer el contenido del fixture por detrás al hacer scroll.
-- Los enlaces de navegación (Club 🏛️, Partidos ⚽, Perfil 👤) calculan asíncronamente la ruta activa (`pathname`) para iluminar únicamente el ícono del módulo actual, evitando renderizados innecesarios.
-
----
-
-## 🧑‍💻 Desarrollador
-- **Franco Gulino**
-*Sistemas / Desarrollador Full-Stack*
+Uno de los puntos clave de UX fue
