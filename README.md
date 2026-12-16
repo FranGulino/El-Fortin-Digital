@@ -29,4 +29,23 @@ En lugar de implementar un chatbot con respuestas preprogramadas o dejar que la 
 - Esta información se inyecta dinámicamente en el *System Prompt* de Gemini junto a un filtro sanitario institucional de Villa Mitre que impide que el bot invente datos o hable de temas ajenos al club, garantizando respuestas precisas, seguras y contextualizadas.
 
 ### 2. Adaptación Dinámica de UI en Base a Reglas de Negocio (Localía)
-Uno de los puntos clave de UX fue
+Uno de los puntos clave de UX fue asegurar que los botones de acción para el hincha no permitieran registrar estados inconsistentes (como marcar *"Fui a la cancha"* en un partido que se jugaba a cientos de kilómetros de distancia de local).
+- Se programó una capa lógica que evalúa dinámicamente la propiedad `sede` (Local/Visitante) de cada partido obtenido desde Neon DB.
+- En base a este estado, el componente de React muta de forma condicional para renderizar el botón `🏟️ Fui a la cancha` o `✈️ De visitante`, garantizando la consistencia semántica en la bitácora del usuario.
+
+### 3. Sincronización Segura de Usuarios Extensibles con Clerk Metadata
+Para evitar la duplicación de datos sensibles y mantener la aplicación liviana, no se almacenan contraseñas ni datos personales en la base de datos de PostgreSQL.
+- Toda la autenticación e información del perfil corre sobre la infraestructura segura de Clerk.
+- Para generar la tarjeta de socio digital única (carnet), se consume de forma segura el ID de usuario de Clerk y se procesa del lado del servidor para generar un hash alfanumérico único para el usuario, simulando un número de credencial de socio inmutable.
+
+### 4. Navegación Móvil de Alto Rendimiento (Mobile-First Floating Navigation)
+Para maximizar el espacio de lectura en dispositivos móviles y replicar la experiencia de usuario de una aplicación móvil nativa (PWA):
+- Se implementó un componente de navegación flotante tipo píldora (`bottom-tab`) fijado en la parte inferior de la pantalla (`fixed bottom-6`).
+- Se utilizó un diseño híbrido con propiedades de CSS avanzadas como `backdrop-blur-md` y opacidades dinámicas sobre una paleta verde-oscura, logrando un efecto translúcido que permite leer el contenido del fixture por detrás al hacer scroll.
+- Los enlaces de navegación (Club 🏛️, Partidos ⚽, Perfil 👤) calculan asíncronamente la ruta activa (`pathname`) para iluminar únicamente el ícono del módulo actual, evitando renderizados innecesarios.
+
+---
+
+## 🧑‍💻 Desarrollador
+- **Franco Gulino**
+*Sistemas / Desarrollador Full-Stack*
